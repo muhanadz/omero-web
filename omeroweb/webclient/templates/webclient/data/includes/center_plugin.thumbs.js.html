@@ -286,8 +286,14 @@ $(document).ready(function() {
         json['dataset'] = parentNode.type == 'dataset' ? parentNode.data.obj.id : false;
 
         var childCount = parentNode.data.obj.childCount;
-        if (PAGE_SIZE < childCount) {
-            json.pageCount = Math.ceil(childCount / PAGE_SIZE);
+        var pageCount = Math.ceil(childCount / PAGE_SIZE);
+        if (parentNode.type === "tag" &&
+                parentNode.data.obj.taggedPageCount !== undefined) {
+            childCount = parentNode.data.obj.taggedMaxCount || 0;
+            pageCount = parentNode.data.obj.taggedPageCount;
+        }
+        if (pageCount > 1) {
+            json.pageCount = pageCount;
             json.paging = true;
             json.page = inst.get_page(parentNode);
         }

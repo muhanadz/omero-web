@@ -34,6 +34,55 @@ from omero.gateway import _letterGridLabel, _PlateWrapper
 logger = logging.getLogger(__name__)
 
 
+def _page_count(counts, limit):
+    """Return pages needed for independently paged result buckets."""
+    if limit is None or limit <= 0:
+        return 0
+    if not counts:
+        return 0
+    return max((count + limit - 1) // limit for count in counts.values())
+
+
+def _tagged_object_counts(qs, params, service_opts, owner_clause):
+    """Count objects of each type directly linked to a tag."""
+
+    def count(q):
+        return unwrap(qs.projection(q, params, service_opts)[0][0])
+
+    counts = {}
+    for key, klass in (
+        ("projects", "Project"),
+        ("datasets", "Dataset"),
+        ("images", "Image"),
+        ("screens", "Screen"),
+        ("plates", "Plate"),
+        ("acquisitions", "PlateAcquisition"),
+    ):
+        counts[key] = count(
+            """
+            select count(distinct obj.id)
+            from %s obj
+            join obj.annotationLinks alink
+            where alink.child.id=:tid
+            %s
+            """
+            % (klass, owner_clause)
+        )
+
+    # Match the existing wells query below: it is group-scoped by service opts,
+    # but not filtered by experimenter.
+    counts["wells"] = count(
+        """
+        select count(distinct obj.id)
+        from Well obj
+        join obj.annotationLinks alink
+        join obj.plate plate
+        where alink.child.id=:tid
+        """
+    )
+    return counts
+
+
 def unwrap_to_str(rstr):
     """Handle rstring unwrapping which by default gives b'bytes' in
     python3 and string in python2.
@@ -1430,24 +1479,31 @@ def marshal_tagged(
         group_id = -1
     service_opts.setOmeroGroup(group_id)
 
+    qs = conn.getQueryService()
+
+    owner_clause = ""
+    if experimenter_id is not None and experimenter_id != -1:
+        params.addId(experimenter_id)
+        owner_clause += """
+                        and obj.details.owner.id = :id
+                        """
+    params.add("tid", rlong(tag_id))
+
+    tagged_counts = _tagged_object_counts(qs, params, service_opts, owner_clause)
+    tagged["taggedCounts"] = tagged_counts
+    tagged["taggedCount"] = sum(tagged_counts.values())
+    tagged["taggedMaxCount"] = max(tagged_counts.values()) if tagged_counts else 0
+    tagged["taggedPageCount"] = _page_count(tagged_counts, limit)
+
     # Paging
     if page is not None and page > 0:
         params.page((page - 1) * limit, limit)
 
-    qs = conn.getQueryService()
-
-    common_clause = ""
-    if experimenter_id is not None and experimenter_id != -1:
-        params.addId(experimenter_id)
-        common_clause += """
-                        and obj.details.owner.id = :id
-                        """
+    common_clause = owner_clause
     # NB: Need to add lower(obj.name) to select so we can sort on it
     common_clause += """
                     order by lower(obj.name), obj.id
                     """
-
-    params.add("tid", rlong(tag_id))
 
     # Projects
     q = """

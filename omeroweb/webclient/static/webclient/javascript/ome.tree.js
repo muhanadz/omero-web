@@ -555,6 +555,7 @@ $(function() {
                     return;
                 }
 
+                var requestNode = node;
                 $.ajax({
                     url: url,
                     data: payload,
@@ -571,6 +572,14 @@ $(function() {
                             var data = JSON.parse(json),
                                 jstree_data = [],
                                 node;
+
+                            if (requestNode.type === 'tag' &&
+                                    data.hasOwnProperty('taggedMaxCount')) {
+                                requestNode.data.obj.taggedCount = data.taggedCount;
+                                requestNode.data.obj.taggedCounts = data.taggedCounts;
+                                requestNode.data.obj.taggedMaxCount = data.taggedMaxCount;
+                                requestNode.data.obj.taggedPageCount = data.taggedPageCount;
+                            }
 
                             // Add experimenters to the jstree data structure
                             // This handles multiple experimenters in the tree

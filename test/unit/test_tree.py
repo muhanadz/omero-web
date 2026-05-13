@@ -25,6 +25,7 @@ import pytest
 
 from omero.rtypes import rlong, rstring, rtime, unwrap
 from omeroweb.webclient.tree import (
+    _page_count,
     _marshal_plate_acquisition,
     _marshal_dataset,
     _marshal_date,
@@ -119,6 +120,20 @@ class TestTree(object):
       * startTime (rtime)
       * endTime (rtime)
     """
+
+    def test_page_count_uses_largest_independent_bucket(self):
+        counts = {
+            "projects": 0,
+            "datasets": 201,
+            "images": 401,
+        }
+
+        assert _page_count(counts, 200) == 3
+
+    def test_page_count_empty_or_unlimited(self):
+        assert _page_count({}, 200) == 0
+        assert _page_count({"images": 201}, 0) == 0
+        assert _page_count({"images": 201}, None) == 0
 
     def test_marshal_plate_acquisition_no_name_no_start_no_end(
         self, mock_conn, owner_permissions
